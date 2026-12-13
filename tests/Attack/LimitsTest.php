@@ -88,7 +88,8 @@ it('[medium] does not count the start of the container against the program time 
     // container and of the engine comes first. The host lets no call start after the program
     // deadline (rule 8.3), so the run is ok only if the deadline counts from the program start.
     // No assertion compares a time with a fixed bound: the exec latency of the daemon changes
-    // with the load of the machine.
+    // with the load of the machine. On a host where the start is faster than timeoutMs, the
+    // test checks the rest and is then skipped.
     requireImage($provider);
     $source = 'return await tools.echo({ a: 1 });';
     $limits = new Limits(timeoutMs: 100);
@@ -102,12 +103,18 @@ it('[medium] does not count the start of the container against the program time 
     $before = hrtime(true);
     $result = (new SandboxRunner(new DockerCliAdapter($provider), $bridge))->run($source, $tools, $limits);
     $wallMs = (hrtime(true) - $before) / 1e6;
+    $calledMs = $calledAt === null ? 0.0 : ($calledAt - $before) / 1e6;
 
     expect($reference->ok)->toBeTrue()
         ->and($result->ok)->toBeTrue()
         ->and($result->json)->toBe($reference->json)
-        ->and(($calledAt - $before) / 1e6)->toBeGreaterThan(100.0)
         ->and($result->stats['startMs'])->toBeGreaterThan(0)
         // durationMs counts from the program start: it and startMs do not overlap.
         ->and($result->durationMs + $result->stats['startMs'])->toBeLessThanOrEqual($wallMs);
+
+    // The run above proves the rule only when the call came after timeoutMs. A host that starts a
+    // container faster than that (a GitHub runner with docker: about 80 ms) cannot prove it by time.
+    if ($calledMs <= $limits->timeoutMs) {
+        test()->markTestSkipped(sprintf('The tool call came %.0f ms after the start of run(): not after the limit of %d ms, so this host cannot prove the rule by time.', $calledMs, $limits->timeoutMs));
+    }
 })->with(providerBridges());
