@@ -18,6 +18,8 @@ require_once __DIR__.'/../Attack/Support.php';
 
 const LABEL_1_IMAGE = 'codemode-sandbox-test:protocol-1';
 
+const NO_LABEL_IMAGE = 'codemode-sandbox-test:no-label';
+
 /** Run once and return the fault, or null. */
 function faultOf(SandboxRunner $runner, string $source = 'return 1;', ?FakeBridge $tools = null): ?RunnerUnavailable
 {
@@ -33,20 +35,32 @@ function faultOf(SandboxRunner $runner, string $source = 'return 1;', ?FakeBridg
 /** An image with the label codemode.protocol=1, built from the image of Image::TAG (no download). */
 function protocolOneImage(string $provider): string
 {
+    return testImage($provider, LABEL_1_IMAGE, 'FROM '.($provider === 'podman' ? 'localhost/' : '').Image::TAG."\nLABEL codemode.protocol=1\n");
+}
+
+/** An empty image with no codemode.protocol label, built FROM scratch (no download). */
+function noLabelImage(string $provider): string
+{
+    return testImage($provider, NO_LABEL_IMAGE, "FROM scratch\nLABEL codemode.test=no-label\n");
+}
+
+/** Builds the image $tag from $dockerfile once for each provider, and removes it at the end. */
+function testImage(string $provider, string $tag, string $dockerfile): string
+{
     static $built = [];
-    if (! isset($built[$provider])) {
+    if (! isset($built[$provider][$tag])) {
         $dir = sys_get_temp_dir().'/codemode-label-'.bin2hex(random_bytes(4));
         mkdir($dir);
-        file_put_contents($dir.'/Dockerfile', 'FROM '.($provider === 'podman' ? 'localhost/' : '').Image::TAG."\nLABEL codemode.protocol=1\n");
-        $r = Proc::run([$provider, 'build', '-q', $provider === 'podman' ? '--pull=never' : '--pull=false', '-t', LABEL_1_IMAGE, $dir], timeoutSeconds: 120, env: Proc::environment());
+        file_put_contents($dir.'/Dockerfile', $dockerfile);
+        $r = Proc::run([$provider, 'build', '-q', $provider === 'podman' ? '--pull=never' : '--pull=false', '-t', $tag, $dir], timeoutSeconds: 120, env: Proc::environment());
         unlink($dir.'/Dockerfile');
         rmdir($dir);
         expect($r->exitCode)->toBe(0, $r->stderr);
-        $built[$provider] = true;
-        register_shutdown_function(fn () => Proc::run([$provider, 'rmi', '-f', LABEL_1_IMAGE], env: Proc::environment()));
+        $built[$provider][$tag] = true;
+        register_shutdown_function(fn () => Proc::run([$provider, 'rmi', '-f', $tag], env: Proc::environment()));
     }
 
-    return LABEL_1_IMAGE;
+    return $tag;
 }
 
 it('gives not_installed that names the image script when the image is missing', function (string $provider, Bridge $bridge) {
@@ -69,17 +83,14 @@ it('gives misconfigured when the image has another protocol label (rule 12.4)', 
         ->and($e->getMessage())->toContain('vendor/bin/codemode-sandbox-image --build');
 })->with(providerBridges());
 
-it('gives misconfigured for an image with no protocol label', function () {
-    requireImage('docker');
-    // codemode-sandbox:0.1 (contract 0) has no label. When it is not on this host, the image is missing.
-    $present = Proc::run(['docker', 'image', 'inspect', 'codemode-sandbox:0.1'], env: Proc::environment())->exitCode === 0;
-    $e = faultOf(new SandboxRunner(new DockerCliAdapter('docker'), Bridge::Stdin, image: 'codemode-sandbox:0.1'));
+it('gives misconfigured for an image with no protocol label', function (string $provider) {
+    requireImage($provider);
+    $e = faultOf(new SandboxRunner(new DockerCliAdapter($provider), Bridge::Stdin, image: noLabelImage($provider)));
 
-    expect($e?->reason)->toBe($present ? RunnerFault::Misconfigured : RunnerFault::NotInstalled);
-    if ($present) {
-        expect($e->getMessage())->toContain('no codemode.protocol label');
-    }
-});
+    expect($e?->reason)->toBe(RunnerFault::Misconfigured)
+        ->and($e->getMessage())->toContain('no codemode.protocol label')
+        ->and($e->getMessage())->toContain('vendor/bin/codemode-sandbox-image --build');
+})->with(['docker', 'podman']);
 
 it('gives unreachable when the docker daemon does not run', function (Bridge $bridge) {
     requireImage('docker');
