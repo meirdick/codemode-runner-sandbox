@@ -1,0 +1,102 @@
+#!/usr/bin/env php
+<?php
+
+// Install the image of codemode/runner-sandbox (rules 12.4, 15.5, 15.6). No Laravel needed.
+//
+//   vendor/bin/codemode-sandbox-image --build [--provider=docker|podman] [--engine=<path>]
+//
+// --build builds codemode-sandbox:0.1 from the installed engine of codemode/runner-process
+// (its static musl build) and image/Dockerfile, with the label codemode.protocol=2.
+// Without --build the script would pull the image that the release publishes. This version
+// has no published image, so only --build works. Exit code 0 on success, 1 on any failure.
+
+declare(strict_types=1);
+
+$fail = static function (string $text): never {
+    fwrite(STDERR, "codemode-sandbox-image: {$text}\n");
+    exit(1);
+};
+
+$autoload = $GLOBALS['_composer_autoload_path'] ?? null;
+foreach ([$autoload, __DIR__.'/../vendor/autoload.php', __DIR__.'/../../../autoload.php'] as $candidate) {
+    if (is_string($candidate) && is_file($candidate)) {
+        require $candidate;
+        break;
+    }
+}
+if (! class_exists(CodeMode\Process\EngineChecksums::class) || ! class_exists(CodeMode\Sandbox\Image::class)) {
+    $fail('cannot load codemode/runner-process and codemode/runner-sandbox. Run it as vendor/bin/codemode-sandbox-image.');
+}
+
+use CodeMode\Process\EngineChecksums;
+use CodeMode\Process\Session;
+use CodeMode\Sandbox\Image;
+
+$options = ['build' => false, 'provider' => 'docker', 'engine' => null];
+foreach (array_slice($argv, 1) as $argument) {
+    if ($argument === '--build') {
+        $options['build'] = true;
+    } elseif (preg_match('/^--(provider|engine)=(.+)$/s', $argument, $m) === 1) {
+        $options[$m[1]] = $m[2];
+    } else {
+        $fail("unknown argument {$argument}. Usage: codemode-sandbox-image --build [--provider=docker|podman] [--engine=<path>]");
+    }
+}
+if (! in_array($options['provider'], ['docker', 'podman'], true)) {
+    $fail('--provider must be docker or podman.');
+}
+if (! $options['build']) {
+    $fail('no image is published for version '.EngineChecksums::VERSION.'. Run codemode-sandbox-image --build to build '.Image::TAG.' from the installed engine.');
+}
+
+// The engine: the static musl build. The glibc build does not run on busybox.
+$processRoot = dirname((string) (new ReflectionClass(EngineChecksums::class))->getFileName(), 2);
+$candidates = $options['engine'] !== null ? [$options['engine']] : [$processRoot.'/bin/codemode-engine', $processRoot.'/bin/codemode-engine-musl'];
+$engine = null;
+foreach ($candidates as $path) {
+    $bytes = @file_get_contents($path);
+    if ($bytes === false) {
+        continue;
+    }
+    $sha256 = hash('sha256', $bytes);
+    $asset = EngineChecksums::assetOf($sha256);
+    if ($asset !== null && str_ends_with($asset, '-musl')) {
+        $engine = ['path' => $path, 'bytes' => $bytes, 'sha256' => $sha256];
+        break;
+    }
+}
+if ($engine === null) {
+    $fail('no static musl engine of version '.EngineChecksums::VERSION.' at '.implode(' or ', $candidates).'. Build it with engine-rust/build.sh --musl and install it with codemode-engine-install --from=<path>.');
+}
+
+$context = sys_get_temp_dir().'/codemode-sandbox-image-'.bin2hex(random_bytes(6));
+if (! @mkdir($context, 0o700)) {
+    $fail("cannot create {$context}.");
+}
+$clean = static function () use ($context): void {
+    @unlink($context.'/codemode-engine');
+    @unlink($context.'/Dockerfile');
+    @rmdir($context);
+};
+if (@copy(dirname(__DIR__).'/image/Dockerfile', $context.'/Dockerfile') === false
+    || @file_put_contents($context.'/codemode-engine', $engine['bytes']) !== strlen($engine['bytes'])
+    || ! @chmod($context.'/codemode-engine', 0o755)) {
+    $clean();
+    $fail("cannot write the build context in {$context}.");
+}
+
+$command = [
+    $options['provider'], 'build', '-q',
+    '--label', Image::LABEL.'='.Session::PROTOCOL,
+    '--label', 'codemode.version='.EngineChecksums::VERSION,
+    '--label', 'codemode.engine.sha256='.$engine['sha256'],
+    '-t', Image::TAG,
+    $context,
+];
+$proc = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDERR], $pipes);
+$code = is_resource($proc) ? proc_close($proc) : 1;
+$clean();
+if ($code !== 0) {
+    $fail("{$options['provider']} build failed (exit {$code}).");
+}
+fwrite(STDOUT, 'Built '.Image::TAG.' with '.Image::LABEL.'='.Session::PROTOCOL." from {$engine['path']}.\n");

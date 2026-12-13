@@ -1,0 +1,80 @@
+{
+    "name": "codemode/runner-sandbox",
+    "description": "Sandbox runner for code mode: runs a program with the static engine of codemode/runner-process in a new docker or podman container for each run.",
+    "keywords": [
+        "laravel",
+        "mcp",
+        "ai",
+        "code-mode",
+        "javascript",
+        "docker",
+        "podman",
+        "sandbox",
+        "runner"
+    ],
+    "type": "library",
+    "license": "MIT",
+    "homepage": "https://codemode-laravel.meirdick.com",
+    "support": {
+        "issues": "https://github.com/meirdick/codemode/issues",
+        "source": "https://github.com/meirdick/codemode",
+        "docs": "https://codemode-laravel.meirdick.com/docs/"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../codemode",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "codemode/codemode": "0.1.1"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../runner-process",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "codemode/runner-process": "0.1.0"
+                }
+            }
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "codemode/codemode": "^0.1.1",
+        "codemode/runner-process": "^0.1"
+    },
+    "require-dev": {
+        "pestphp/pest": "^3.0 || ^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "CodeMode\\Sandbox\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "CodeMode\\Sandbox\\Tests\\": "tests/"
+        }
+    },
+    "bin": [
+        "bin/codemode-sandbox-image"
+    ],
+    "extra": {
+        "laravel": {
+            "codemode-runners": {
+                "sandbox": "CodeMode\\Sandbox\\SandboxRunnerFactory"
+            }
+        }
+    },
+    "minimum-stability": "stable",
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        },
+        "sort-packages": true
+    }
+}

@@ -1,0 +1,191 @@
+{
+    "date": "2026-12-12T10:34:47+00:00",
+    "runs": 30,
+    "load": "2.01 2.85 2.94 2/2700 547097",
+    "docker": "29.10.1",
+    "podman": "6.2.1",
+    "variants": {
+        "process runner (musl engine, no container)": {
+            "trivial": {
+                "n": 30,
+                "median": 3.14,
+                "p95": 3.45,
+                "min": 3.02,
+                "max": 3.65,
+                "parts": {
+                    "startMs": 2.35,
+                    "engineMs": 0.44,
+                    "durationMs": 0.43
+                }
+            },
+            "tenCalls": {
+                "n": 30,
+                "median": 5.37,
+                "p95": 6.12,
+                "min": 5.09,
+                "max": 6.46,
+                "parts": {
+                    "startMs": 2.4,
+                    "engineMs": 2.62,
+                    "durationMs": 2.61
+                }
+            }
+        },
+        "docker stdin": {
+            "trivial": {
+                "n": 30,
+                "median": 208.58,
+                "p95": 218.41,
+                "min": 170.91,
+                "max": 224.54,
+                "parts": {
+                    "startMs": 158.16,
+                    "engineMs": 0.47,
+                    "durationMs": 0.43
+                }
+            },
+            "tenCalls": {
+                "n": 30,
+                "median": 225.43,
+                "p95": 256.48,
+                "min": 202.53,
+                "max": 309.82,
+                "parts": {
+                    "startMs": 169.18,
+                    "engineMs": 3.86,
+                    "durationMs": 3.76
+                }
+            }
+        },
+        "docker mailbox": {
+            "trivial": {
+                "n": 30,
+                "median": 299.67,
+                "p95": 318.8,
+                "min": 276.92,
+                "max": 327.99,
+                "parts": {
+                    "startMs": 224.22,
+                    "engineMs": 0.47,
+                    "durationMs": 4.72
+                }
+            },
+            "tenCalls": {
+                "n": 30,
+                "median": 309.34,
+                "p95": 333.8,
+                "min": 293.18,
+                "max": 354.84,
+                "parts": {
+                    "startMs": 227.96,
+                    "engineMs": 5.44,
+                    "durationMs": 9.76
+                }
+            }
+        },
+        "docker replay": {
+            "trivial": {
+                "n": 30,
+                "median": 310.71,
+                "p95": 325.05,
+                "min": 273.19,
+                "max": 328.76,
+                "parts": {
+                    "startMs": 238.69,
+                    "engineMs": 0.46,
+                    "durationMs": 0.77
+                }
+            },
+            "tenCalls": {
+                "n": 30,
+                "median": 361.93,
+                "p95": 376.55,
+                "min": 334.53,
+                "max": 383.36,
+                "parts": {
+                    "startMs": 231.21,
+                    "engineMs": 2.47,
+                    "durationMs": 58.33
+                }
+            }
+        },
+        "podman stdin": {
+            "trivial": {
+                "n": 30,
+                "median": 151.3,
+                "p95": 160.43,
+                "min": 136,
+                "max": 165.02,
+                "parts": {
+                    "startMs": 104.46,
+                    "engineMs": 0.48,
+                    "durationMs": 0.43
+                }
+            },
+            "tenCalls": {
+                "n": 30,
+                "median": 151.43,
+                "p95": 165.07,
+                "min": 139.81,
+                "max": 179.62,
+                "parts": {
+                    "startMs": 102.11,
+                    "engineMs": 3.35,
+                    "durationMs": 3.26
+                }
+            }
+        },
+        "podman mailbox": {
+            "trivial": {
+                "n": 30,
+                "median": 357.14,
+                "p95": 376.97,
+                "min": 306.1,
+                "max": 407.02,
+                "parts": {
+                    "startMs": 179.91,
+                    "engineMs": 0.48,
+                    "durationMs": 91.8
+                }
+            },
+            "tenCalls": {
+                "n": 30,
+                "median": 344.43,
+                "p95": 394.52,
+                "min": 321.52,
+                "max": 405.18,
+                "parts": {
+                    "startMs": 194.92,
+                    "engineMs": 6.66,
+                    "durationMs": 29.62
+                }
+            }
+        },
+        "podman replay": {
+            "trivial": {
+                "n": 30,
+                "median": 260.76,
+                "p95": 276.14,
+                "min": 243.37,
+                "max": 278.87,
+                "parts": {
+                    "startMs": 164.28,
+                    "engineMs": 0.46,
+                    "durationMs": 0.81
+                }
+            },
+            "tenCalls": {
+                "n": 30,
+                "median": 337.34,
+                "p95": 359.66,
+                "min": 316.41,
+                "max": 362.83,
+                "parts": {
+                    "startMs": 166.27,
+                    "engineMs": 2.45,
+                    "durationMs": 56.29
+                }
+            }
+        }
+    }
+}

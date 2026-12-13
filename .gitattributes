@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+# Files that an application that installs the package does not need.
+# Composer and the archive of a release leave them out.
+/tests           export-ignore
+/bench           export-ignore
+/corpus          export-ignore
+/phpunit.xml     export-ignore
+/.gitignore      export-ignore
+/.gitattributes  export-ignore
+/ATTACKS.md      export-ignore
