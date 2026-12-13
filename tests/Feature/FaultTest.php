@@ -20,6 +20,10 @@ const LABEL_1_IMAGE = 'codemode-sandbox-test:protocol-1';
 
 const NO_LABEL_IMAGE = 'codemode-sandbox-test:no-label';
 
+const OLD_ENGINE_IMAGE = 'codemode-sandbox-test:old-engine';
+
+const ENTRYPOINT_IMAGE = 'codemode-sandbox-test:entrypoint';
+
 /** Run once and return the fault, or null. */
 function faultOf(SandboxRunner $runner, string $source = 'return 1;', ?FakeBridge $tools = null): ?RunnerUnavailable
 {
@@ -36,6 +40,18 @@ function faultOf(SandboxRunner $runner, string $source = 'return 1;', ?FakeBridg
 function protocolOneImage(string $provider): string
 {
     return testImage($provider, LABEL_1_IMAGE, 'FROM '.($provider === 'podman' ? 'localhost/' : '').Image::TAG."\nLABEL codemode.protocol=1\n");
+}
+
+/** An image with an engine label that is not pinned, built from the image of Image::TAG (no download). */
+function oldEngineImage(string $provider): string
+{
+    return testImage($provider, OLD_ENGINE_IMAGE, 'FROM '.($provider === 'podman' ? 'localhost/' : '').Image::TAG."\nLABEL codemode.engine.sha256=".str_repeat('0', 64)."\n");
+}
+
+/** An image with the labels of Image::TAG and an ENTRYPOINT that ends at once with exit 7 (no download). */
+function entrypointImage(string $provider): string
+{
+    return testImage($provider, ENTRYPOINT_IMAGE, 'FROM '.($provider === 'podman' ? 'localhost/' : '').Image::TAG."\nENTRYPOINT [\"/bin/sh\", \"-c\", \"exit 7\", \"x\"]\n");
 }
 
 /** An empty image with no codemode.protocol label, built FROM scratch (no download). */
@@ -90,9 +106,29 @@ it('gives misconfigured for an image with no protocol label', function (string $
     expect($e?->reason)->toBe(RunnerFault::Misconfigured)
         ->and($e->getMessage())->toContain('no codemode.protocol label')
         ->and($e->getMessage())->toContain('vendor/bin/codemode-sandbox-image --build');
-})->with(['docker', 'podman']);
+})->with(providers());
 
-it('gives unreachable when the docker daemon does not run', function (Bridge $bridge) {
+it('gives misconfigured when the image holds another engine than the pinned musl engine', function (string $provider) {
+    requireImage($provider);
+    $e = faultOf(new SandboxRunner(new DockerCliAdapter($provider), Bridge::Stdin, image: oldEngineImage($provider)));
+
+    expect($e?->reason)->toBe(RunnerFault::Misconfigured)
+        ->and($e->getMessage())->toContain('codemode.engine.sha256='.str_repeat('0', 64))
+        ->and($e->getMessage())->toContain('vendor/bin/codemode-sandbox-image --build');
+})->with(providers());
+
+it('runs its own command and not the ENTRYPOINT of the image', function (string $provider, Bridge $bridge) {
+    // The image check reads only the labels. An image with the correct labels and another
+    // ENTRYPOINT passes it. The runner resets the ENTRYPOINT, so the ENTRYPOINT does not run.
+    requireImage($provider);
+    $result = (new SandboxRunner(new DockerCliAdapter($provider), $bridge, image: entrypointImage($provider)))
+        ->run('return await tools.echo({ a: 1 });', new FakeBridge(['echo' => fn ($a) => $a]), new Limits(timeoutMs: 5_000));
+
+    expect($result->ok)->toBeTrue()
+        ->and($result->json)->toBe('{"a":1}');
+})->with(providerBridges());
+
+it('gives unreachable when the docker daemon does not run',function (Bridge $bridge) {
     requireImage('docker');
     $old = getenv('DOCKER_HOST');
     putenv('DOCKER_HOST=unix:///nonexistent/docker.sock');

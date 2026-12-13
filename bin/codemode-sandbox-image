@@ -6,7 +6,8 @@
 //   vendor/bin/codemode-sandbox-image --build [--provider=docker|podman] [--engine=<path>]
 //
 // --build builds codemode-sandbox:0.1 from the installed engine of codemode/runner-process
-// (its static musl build) and image/Dockerfile, with the label codemode.protocol=2.
+// (its static musl build) and image/Dockerfile, with the labels codemode.protocol=2,
+// codemode.version and codemode.engine.sha256.
 // Without --build the script would pull the image that the release publishes. This version
 // has no published image, so only --build works. Exit code 0 on success, 1 on any failure.
 
@@ -30,6 +31,7 @@ if (! class_exists(CodeMode\Process\EngineChecksums::class) || ! class_exists(Co
 
 use CodeMode\Process\EngineChecksums;
 use CodeMode\Process\Session;
+use CodeMode\Sandbox\Adapters\Proc;
 use CodeMode\Sandbox\Image;
 
 $options = ['build' => false, 'provider' => 'docker', 'engine' => null];
@@ -66,7 +68,17 @@ foreach ($candidates as $path) {
     }
 }
 if ($engine === null) {
-    $fail('no static musl engine of version '.EngineChecksums::VERSION.' at '.implode(' or ', $candidates).'. Build it with engine-rust/build.sh --musl and install it with codemode-engine-install --from=<path>.');
+    $fail('no static musl engine of version '.EngineChecksums::VERSION.' at '.implode(' or ', $candidates).'. Install the engine first:'
+        .' in a Laravel app run php artisan codemode:install sandbox (it installs the engine and builds the image), else run vendor/bin/codemode-engine-install.'
+        .' Then run vendor/bin/codemode-sandbox-image --build again.');
+}
+
+// The program: a clear text when it is not in PATH (no PHP warning, no exit 127).
+$other = $options['provider'] === 'docker' ? 'podman' : 'docker';
+try {
+    $binary = Proc::resolve($options['provider']);
+} catch (Throwable) {
+    $fail("{$options['provider']} is not in PATH. Install docker or podman. If the other one is installed, pass --provider={$other}.");
 }
 
 $context = sys_get_temp_dir().'/codemode-sandbox-image-'.bin2hex(random_bytes(6));
@@ -86,14 +98,14 @@ if (@copy(dirname(__DIR__).'/image/Dockerfile', $context.'/Dockerfile') === fals
 }
 
 $command = [
-    $options['provider'], 'build', '-q',
+    $binary, 'build', '-q',
     '--label', Image::LABEL.'='.Session::PROTOCOL,
     '--label', 'codemode.version='.EngineChecksums::VERSION,
-    '--label', 'codemode.engine.sha256='.$engine['sha256'],
+    '--label', Image::ENGINE_LABEL.'='.$engine['sha256'],
     '-t', Image::TAG,
     $context,
 ];
-$proc = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDERR], $pipes);
+$proc = @proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDERR], $pipes);
 $code = is_resource($proc) ? proc_close($proc) : 1;
 $clean();
 if ($code !== 0) {

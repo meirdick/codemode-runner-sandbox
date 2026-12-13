@@ -15,7 +15,7 @@ use CodeMode\Sandbox\SandboxSpec;
 /**
  * A sandbox is a container, driven by the docker or podman CLI.
  *
- * Every container gets: an init that reaps orphans (PID 1), no network, a
+ * Every container gets: no ENTRYPOINT of the image, an init that reaps orphans (PID 1), no network, a
  * read-only root, no /tmp, no /dev/shm and no IPC objects, no capabilities,
  * no-new-privileges, a pids limit, a memory limit with no swap, a CPU limit,
  * a non-root user, no log driver, and a 16 MiB tmpfs workspace. A container
@@ -102,6 +102,9 @@ final class DockerCliAdapter implements SandboxAdapter
         return [
             '--pull', 'never',
             '--label', 'codemode.sandbox=1',
+            // No ENTRYPOINT of the image: the container runs only the command of the runner.
+            // Image::check reads only the labels, and does not see an ENTRYPOINT.
+            '--entrypoint', '',
             '--init',
             '--network', $spec->network ? 'bridge' : 'none',
             '--read-only',

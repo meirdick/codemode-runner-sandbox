@@ -63,9 +63,9 @@ function variantRunner(string $name, int $startTimeoutMs = 10_000): SandboxRunne
 
 /**
  * Skip the test when a provider or the image of this version is not here, or
- * when the image is old (another protocol label or engine version). This
- * package is not released and no image is published, so its suite must not
- * fail in the monorepo. The suite never builds or pulls the image. With
+ * when the image is old (another protocol label, engine version or engine
+ * SHA-256). No image is published, so the suite must not fail on a host with
+ * no image. The suite never builds or pulls the image. With
  * SANDBOX_REQUIRE_IMAGE=1 the test fails instead: a variant that cannot run
  * is then a finding (rule 16.2), not a skip.
  */
@@ -97,9 +97,10 @@ function imageReason(string $provider): string
     $labels = is_array($labels) ? $labels : [];
     $protocol = (string) ($labels[Image::LABEL] ?? '');
     $version = (string) ($labels['codemode.version'] ?? '');
-    if ($protocol !== (string) Session::PROTOCOL || $version !== EngineChecksums::VERSION) {
-        return 'the image '.Image::TAG." in {$provider} is old: it has ".Image::LABEL."={$protocol} and codemode.version={$version}, this version needs "
-            .Image::LABEL.'='.Session::PROTOCOL.' and codemode.version='.EngineChecksums::VERSION;
+    $engine = (string) ($labels[Image::ENGINE_LABEL] ?? '');
+    if ($protocol !== (string) Session::PROTOCOL || $version !== EngineChecksums::VERSION || ! Image::isPinnedEngine($engine)) {
+        return 'the image '.Image::TAG." in {$provider} is old: it has ".Image::LABEL."={$protocol}, codemode.version={$version} and ".Image::ENGINE_LABEL."={$engine}, this version needs "
+            .Image::LABEL.'='.Session::PROTOCOL.', codemode.version='.EngineChecksums::VERSION.' and a pinned musl engine';
     }
 
     return '';

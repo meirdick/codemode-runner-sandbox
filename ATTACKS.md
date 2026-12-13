@@ -1,6 +1,6 @@
 # Attacks on the sandbox runner
 
-Target: `packages/runner-sandbox`, contract 1: `SandboxRunner`, the docker CLI adapter (docker and podman), the bridges stdin, mailbox and replay, the image `codemode-sandbox:1.0`. Machine: Arch Linux, kernel 7.3.6, docker 29.10.1 (rootful, runc, cgroup v2), podman 6.2.1 (rootless), PHP 8.6.
+Target: `packages/runner-sandbox`, contract 1: `SandboxRunner`, the docker CLI adapter (docker and podman), the bridges stdin, mailbox and replay, the image `codemode-sandbox:0.1`. Machine: Arch Linux, kernel 7.3.6, docker 29.10.1 (rootful, runc, cgroup v2), podman 6.2.1 (rootless), PHP 8.6.
 
 The engine and its own attacks are in `../runner-process/ATTACKS.md`. This page covers what the container and the host side add.
 
@@ -17,11 +17,13 @@ Each attack is a Pest test in `tests/Attack` or `tests/Feature`. Each runs on ev
 | high | 20 tool results of 1 MB fill the 16 MiB mailbox | holds: the engine removes each result file after it read it | `LimitsTest`: "passes 20 tool results of 1 MB, as the process runner does" |
 | medium | Run data in an argv: any local user reads `/proc/<pid>/cmdline` | holds: the run message, the inbox prefix and the engine path travel in the environment of the exec (`docker exec -e NAME` takes the value from the client environment), never in an argv | `ExposureTest`: both tests |
 | medium | A host with the setpriv of BusyBox (no `--pdeathsig`): every docker command fails, so the runner is down (F17) | holds: `Proc::guard()` probes `setpriv --pdeathsig KILL -- true` and runs without the guard when it fails | `ProcTest`: both tests |
-| medium | Replay runs a recorded call again, or takes a journal of another program | holds: a recorded call is not run again; another name or other arguments give `runtime` with both calls named (F13) | `ReplayTest`: all three tests (a local stand-in for the sandbox) |
+| medium | Replay runs a recorded call again, or takes a journal of another program | holds: a recorded call is not run again; another name or other arguments give `runtime` with both calls named (F13) | `ReplayTest`: the three replay tests (a local stand-in for the sandbox) |
 | medium | Replay counts the wrong tool calls or names the wrong limit after a timeout | holds: `toolCalls` is the number of bridge calls; the message names `timeoutMs` of the `Limits` | `LimitsTest`: "counts later replay rounds in timeoutMs …" |
 | medium | The container start counts against the program time | holds: the program starts at `ready` (rule 8.2); a run with `timeoutMs` 150 passes | `LimitsTest`: "does not count the start of the container against the program time" |
 | medium | A container removed during a run gets another answer on each bridge | holds: `lost` with the tool calls on all bridges | `FaultTest`: "gives lost with the tool calls when the container is removed …" |
 | medium | A missing binary, a missing image or an image of another protocol gives an unclear message | holds: `not_installed` names the binary or the image script; `misconfigured` names the label and the script | `FaultTest` |
+| medium | After an engine patch release the tag `codemode-sandbox:0.1` stays the same, so an image of the old engine runs and says nothing | holds: the image check compares the label `codemode.engine.sha256` with the pinned SHA-256 of the static musl engine; another value or no label gives `misconfigured` with the rebuild command | `FaultTest`: "gives misconfigured when the image holds another engine …"; `ImageTest` |
+| low | An image with the correct labels and another `ENTRYPOINT` passes the image check (it reads only the labels), and the `ENTRYPOINT` runs before the engine | holds: every container starts with `--entrypoint ""`, so only the command of the runner runs. The check does not verify the engine file in the image: a user who can write images to the daemon can still put another engine under the correct labels | `FaultTest`: "runs its own command and not the ENTRYPOINT of the image" |
 | medium | The engine crashes after `ready` and the run looks like a program fault, or like a start fault | holds: `lost` with the tool calls | `FaultTest`: "gives lost when the engine is killed while the program runs" |
 | low | A crash of `sh` or `awk` in the container (they copy tool results for the mailbox and replay bridges) leaves a core on the host: Docker does not pass the core limit of its client on | holds: `docker run --ulimit core=1:1` on both providers; the engine also turns cores off itself | `IsolationTest`: "gives each process in the container a core limit of 1 byte" |
 | medium | A tool result 300000 levels deep crashes the host PHP when it frees the value | holds: the host side is the `Session` of the process runner, which frees each result with `HostValue::release()` | `../runner-process` `HostTest`: "survives a deep tool result …" (same code; not run in a container) |
@@ -36,7 +38,7 @@ Each attack is a Pest test in `tests/Attack` or `tests/Feature`. Each runs on ev
 
 ## Open risks
 
-- Rootful docker without userns-remap: the container user 65534 is the host user `nobody`. A host process that runs as `nobody` could reach the container's processes through `/proc`. Not tested (it needs root).
+- Rootful docker without userns-remap: the container user 65534 is the host user `nobody`. A host process that runs as `nobody` could reach the container's processes through `/proc`. Not tested.
 - The mailbox and replay runs use a uid of their own in the container (a random uid far above real users with docker; 10000 to 60000 with rootless podman). With docker these uids are host uids.
 - Without a setpriv that has `--pdeathsig`, a docker client that waits on a dead daemon can outlive a PHP worker that dies (the container itself is still removed by the host watchdog or ends by itself).
 - The engine patches and the CPU dependence of `Math.pow` of the process runner apply (see `../runner-process/ATTACKS.md`).

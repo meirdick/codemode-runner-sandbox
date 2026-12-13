@@ -84,15 +84,30 @@ it('[medium] counts later replay rounds in timeoutMs and reports the calls that 
 })->with(providers());
 
 it('[medium] does not count the start of the container against the program time (rule 8.2)', function (string $provider, Bridge $bridge) {
+    // The tool call comes more than timeoutMs after run() starts, because the start of the
+    // container and of the engine comes first. The host lets no call start after the program
+    // deadline (rule 8.3), so the run is ok only if the deadline counts from the program start.
+    // No assertion compares a time with a fixed bound: the exec latency of the daemon changes
+    // with the load of the machine.
     requireImage($provider);
     $source = 'return await tools.echo({ a: 1 });';
-    $limits = new Limits(timeoutMs: 150);
+    $limits = new Limits(timeoutMs: 100);
     $reference = processReference($source, new FakeBridge(['echo' => fn ($a) => $a]), $limits);
-    $result = (new SandboxRunner(new DockerCliAdapter($provider), $bridge))->run($source, new FakeBridge(['echo' => fn ($a) => $a]), $limits);
+    $calledAt = null;
+    $tools = new FakeBridge(['echo' => function ($a) use (&$calledAt) {
+        $calledAt = hrtime(true);
+
+        return $a;
+    }]);
+    $before = hrtime(true);
+    $result = (new SandboxRunner(new DockerCliAdapter($provider), $bridge))->run($source, $tools, $limits);
+    $wallMs = (hrtime(true) - $before) / 1e6;
 
     expect($reference->ok)->toBeTrue()
         ->and($result->ok)->toBeTrue()
         ->and($result->json)->toBe($reference->json)
+        ->and(($calledAt - $before) / 1e6)->toBeGreaterThan(100.0)
         ->and($result->stats['startMs'])->toBeGreaterThan(0)
-        ->and($result->durationMs)->toBeLessThan(150.0);
+        // durationMs counts from the program start: it and startMs do not overlap.
+        ->and($result->durationMs + $result->stats['startMs'])->toBeLessThanOrEqual($wallMs);
 })->with(providerBridges());

@@ -25,7 +25,8 @@ use CodeMode\Testing\FakeBridge;
  * $lateCleanup, an exec that is stopped removes its input file late: at the
  * next write, after the file is written. A sandbox whose exec goes on after
  * the stop (docker exec: killing the client does not stop the command) can
- * do the same.
+ * do the same. With $ownUser, the box has a run user and a private
+ * environment: the files of a run are in a directory of the run user.
  */
 final class LocalBox implements SandboxInstance
 {
@@ -33,7 +34,7 @@ final class LocalBox implements SandboxInstance
 
     private ?string $late = null;
 
-    public function __construct(private readonly string $engine, private readonly bool $lateCleanup = false)
+    public function __construct(private readonly string $engine, private readonly bool $lateCleanup = false, private readonly bool $ownUser = false)
     {
         $this->dir = sys_get_temp_dir().'/codemode-replay-'.bin2hex(random_bytes(4)).'/';
         mkdir($this->dir, 0o700);
@@ -56,7 +57,7 @@ final class LocalBox implements SandboxInstance
 
     public function exec(array $argv, int $timeoutSeconds, ?Closure $onOutput = null, array $env = [], ?string $user = null): ExecResult
     {
-        $proc = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $proc = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env === [] ? null : [...getenv(), ...$env]);
         $stdout = '';
         $stderr = '';
         $stopped = true;
@@ -72,7 +73,7 @@ final class LocalBox implements SandboxInstance
             $stopped = false;
         } finally {
             if ($stopped && $this->lateCleanup) {
-                $this->late = $argv[3] ?? null;
+                $this->late = $argv[3] ?? $env['CM_FILE'] ?? null;
             }
             proc_terminate($proc, 9);
             fclose($pipes[1]);
@@ -85,7 +86,7 @@ final class LocalBox implements SandboxInstance
 
     public function privateEnv(): bool
     {
-        return false;
+        return $this->ownUser;
     }
 
     public function inlineLimit(): int
@@ -95,11 +96,14 @@ final class LocalBox implements SandboxInstance
 
     public function runUser(): ?string
     {
-        return null;
+        return $this->ownUser ? '65534:65534' : null;
     }
 
     public function write(string $path, string $contents, ?string $user = null, float $timeoutSeconds = 30.0): void
     {
+        if ($user !== null && ! is_dir(dirname($path))) {
+            mkdir(dirname($path), 0o700);
+        }
         file_put_contents($path, $contents);
         if ($this->late !== null) {
             @unlink($this->late);
@@ -116,6 +120,9 @@ final class LocalBox implements SandboxInstance
     {
         foreach (glob($prefix.'*') ?: [] as $file) {
             @unlink($file);
+        }
+        if (str_ends_with($prefix, '/')) {
+            @rmdir($prefix);
         }
     }
 
@@ -135,10 +142,11 @@ final class LocalBox implements SandboxInstance
     }
 }
 
-function replayRun(string $source, Journal $journal, FakeBridge $tools, bool $lateCleanup = false): CodeMode\RunResult
+function replayRun(string $source, Journal $journal, FakeBridge $tools, bool $lateCleanup = false, bool $ownUser = false): CodeMode\RunResult
 {
-    $box = new LocalBox(dirname(__DIR__, 3).'/runner-process/bin/codemode-engine-musl', $lateCleanup);
+    $box = new LocalBox(dirname(__DIR__, 3).'/runner-process/bin/codemode-engine-musl', $lateCleanup, $ownUser);
     $ctx = new RunContext($source, $tools, new Limits(timeoutMs: 5_000), new RunInputs(1_796_083_200_000, 1), 10_000, 4_194_304, 33_554_432);
+    $ctx->user = $box->runUser();
     try {
         return ReplayBridge::run($box, $ctx, [], $journal);
     } finally {
@@ -194,6 +202,15 @@ it('gives each round its own input file, so that a late cleanup of a stopped rou
     $tools = new FakeBridge(['add' => fn (array $a) => $a['x'] + 1]);
 
     $result = replayRun('const a = await tools.add({ x: 1 }); const b = await tools.add({ x: a }); return [a, b];', new Journal, $tools, lateCleanup: true);
+
+    expect($result->error)->toBeNull()
+        ->and($result->json)->toBe('[2,3]');
+});
+
+it('gives each round its own input file also when the run has its own user and directory', function () {
+    $tools = new FakeBridge(['add' => fn (array $a) => $a['x'] + 1]);
+
+    $result = replayRun('const a = await tools.add({ x: 1 }); const b = await tools.add({ x: a }); return [a, b];', new Journal, $tools, lateCleanup: true, ownUser: true);
 
     expect($result->error)->toBeNull()
         ->and($result->json)->toBe('[2,3]');

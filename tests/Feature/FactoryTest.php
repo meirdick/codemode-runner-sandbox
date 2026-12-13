@@ -78,7 +78,17 @@ it('declares the driver in composer.json, requires contract 1 and has no Laravel
 /** Run bin/codemode-sandbox-image with arguments: [exit code, stdout, stderr]. */
 function imageScript(string ...$args): array
 {
-    $proc = proc_open(['php', __DIR__.'/../../bin/codemode-sandbox-image', ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    return imageScriptIn(null, ...$args);
+}
+
+/**
+ * Run bin/codemode-sandbox-image with the environment $env (null: this one).
+ *
+ * @param  array<string, string>|null  $env
+ */
+function imageScriptIn(?array $env, string ...$args): array
+{
+    $proc = proc_open([PHP_BINARY, __DIR__.'/../../bin/codemode-sandbox-image', ...$args], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
     $out = (string) stream_get_contents($pipes[1]);
     $err = (string) stream_get_contents($pipes[2]);
 
@@ -103,6 +113,36 @@ it('refuses an unknown argument, a bad provider and an engine that is not the mu
     'missing engine' => [['--build', '--engine=/nonexistent/engine'], 'no static musl engine of version '.EngineChecksums::VERSION.' at /nonexistent/engine'],
     'glibc engine' => [['--build', '--engine='.dirname((string) (new ReflectionClass(EngineChecksums::class))->getFileName(), 2).'/bin/codemode-engine'], 'no static musl engine'],
 ]);
+
+it('names the install commands of a Composer user when no engine is installed', function () {
+    [$code, , $err] = imageScript('--build', '--engine=/nonexistent/engine');
+
+    expect($code)->toBe(1)
+        ->and($err)->toContain('php artisan codemode:install sandbox')
+        ->and($err)->not->toContain('codemode:install process')
+        ->and($err)->toContain('vendor/bin/codemode-engine-install')
+        ->and($err)->toContain('vendor/bin/codemode-sandbox-image --build again')
+        ->and($err)->not->toContain('engine-rust');
+});
+
+it('says that docker is not in PATH, with no PHP warning, when no docker or podman is installed', function (string $provider, string $other) {
+    $dir = sys_get_temp_dir().'/codemode-nopath-'.bin2hex(random_bytes(4));
+    mkdir($dir, 0o700);
+    $engine = dirname((string) (new ReflectionClass(EngineChecksums::class))->getFileName(), 2).'/bin/codemode-engine-musl';
+    try {
+        [$code, $out, $err] = imageScriptIn(['PATH' => $dir], '--build', '--provider='.$provider, '--engine='.$engine);
+    } finally {
+        rmdir($dir);
+    }
+
+    expect($code)->toBe(1)
+        ->and($err)->toContain("{$provider} is not in PATH")
+        ->and($err)->toContain('Install docker or podman')
+        ->and($err)->toContain("--provider={$other}")
+        ->and($out.$err)->not->toContain('Warning')
+        ->and($out.$err)->not->toContain('proc_open')
+        ->and($out.$err)->not->toContain('exit 127');
+})->with([['docker', 'podman'], ['podman', 'docker']]);
 
 it('has built the image with the protocol label and an engine of this version', function (string $provider) {
     requireImage($provider);

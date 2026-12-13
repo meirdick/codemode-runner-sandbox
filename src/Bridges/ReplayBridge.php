@@ -27,14 +27,11 @@ use CodeMode\Sandbox\SandboxSpec;
  */
 final class ReplayBridge
 {
-    /** Input in the environment (never in an argv), the engine as the run's user. */
-    private const OWN_INLINE = '{ printf "%s" "$CM_IN"; } | { unset CM_IN; exec "$CM_ENGINE"; }';
-
-    /** Input in a file of the run's own directory; the round removes the directory. */
-    private const OWN_FILE = '"$CM_ENGINE" --input "$CM_FILE"; s=$?; rm -rf -- "${CM_FILE%/*}" 2>/dev/null; exit $s';
-
-    /** Shared sandbox user: input in a file with a name prefix. */
-    private const SHARED_FILE = '"$1" --input "$0"; s=$?; rm -f -- "$0" 2>/dev/null; exit $s';
+    /**
+     * One exec for each round (a sandbox with no RoundRunner): the input is in a file of this
+     * round only. The exec removes only its own file; release() removes the rest at the end.
+     */
+    private const ROUND_FILE = '"$1" --input "$0"; s=$?; rm -f -- "$0" 2>/dev/null; exit $s';
 
     private const FULL = 'Message limit exceeded: replay sends every tool result of the run again in each round, and they need more than the 16 MiB inbox of the sandbox.';
 
@@ -86,11 +83,10 @@ final class ReplayBridge
     public static function round(SandboxInstance $box, RunContext $ctx, Journal $journal, ?RoundRunner $runner = null, array $stats = []): array
     {
         $user = $ctx->user;
-        $own = $user !== null && $box->privateEnv();
         $known = $journal->count();
-        // Shared user: one file for each round (each round adds calls, so $known differs). An exec
-        // that was stopped can go on and remove its own file late; it must not hit the next one.
-        $file = $own ? self::prefix($box, $ctx).'0.in' : self::prefix($box, $ctx).'r'.$known.'.in';
+        // One file for each round (each round adds calls, so $known differs). An exec that was
+        // stopped can go on and remove its own file late; it must not hit the next one.
+        $file = self::prefix($box, $ctx).'r'.$known.'.in';
         $session = $ctx->session();
         $tools = new ReplayTools($ctx->bridge, $journal);
         $lines = new Lines;
@@ -142,7 +138,6 @@ final class ReplayBridge
         // Round 1: the whole timeoutMs. A later round: the time left of the run.
         $input = $ctx->runMessage($ctx->programStarted() ? $ctx->remainingMs() : null).$journal->lines();
         $writeMs = 0.0;
-        $env = [];
         if ($runner !== null) {
             if (strlen($input) > SandboxSpec::WORKSPACE_BYTES - 1_048_576) {
                 $session->fail(ErrorType::Limit, self::FULL);
@@ -167,21 +162,10 @@ final class ReplayBridge
             return self::after($session, $ctx, $journal, $known, $mismatch, $buffer, $onOutput, $result, $stderr.$result->stderr, $stats, $box, 0.0, (hrtime(true) - $t) / 1e6);
         }
         try {
-            if ($own && strlen($input) <= $box->inlineLimit()) {
-                // Small input travels in the exec's environment and reaches the engine's stdin through a pipe.
-                $env = ['CM_IN' => $input, 'CM_ENGINE' => $box->spec()->engine];
-                $argv = ['sh', '-c', self::OWN_INLINE];
-            } else {
-                $t = hrtime(true);
-                $box->write($file, $input, $user, max(1.0, ($ctx->hardDeadline() - $t) / 1e9));
-                $writeMs = (hrtime(true) - $t) / 1e6;
-                if ($own) {
-                    $env = ['CM_FILE' => $file, 'CM_ENGINE' => $box->spec()->engine];
-                    $argv = ['sh', '-c', self::OWN_FILE];
-                } else {
-                    $argv = ['sh', '-c', self::SHARED_FILE, $file, $box->spec()->engine];
-                }
-            }
+            $t = hrtime(true);
+            $box->write($file, $input, $user, max(1.0, ($ctx->hardDeadline() - $t) / 1e9));
+            $writeMs = (hrtime(true) - $t) / 1e6;
+            $argv = ['sh', '-c', self::ROUND_FILE, $file, $box->spec()->engine];
         } catch (SandboxLimit) {
             $session->fail(ErrorType::Limit, self::FULL);
 
@@ -189,7 +173,7 @@ final class ReplayBridge
         }
         $t = hrtime(true);
         try {
-            $result = $box->exec($argv, $ctx->execSeconds(), $onOutput, $env, $user);
+            $result = $box->exec($argv, $ctx->execSeconds(), $onOutput, [], $user);
         } catch (StopExec) {
             $result = new ExecResult;
         } catch (SandboxLimit $e) {
