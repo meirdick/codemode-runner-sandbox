@@ -21,8 +21,8 @@ it('builds the runner with the defaults', function () {
         ->and($runner->adapter()->binary)->toBe('docker');
 });
 
-it('has the image tag of the package version 0.1.0 (rule 15.6)', function () {
-    expect(Image::TAG)->toBe('codemode-sandbox:0.1');
+it('has the image tag of the package version 0.2.0 (rule 15.6)', function () {
+    expect(Image::TAG)->toBe('codemode-sandbox:0.2');
 });
 
 it('takes provider, image, bridge and start_timeout_ms', function () {
@@ -70,7 +70,7 @@ it('declares the driver in composer.json, requires contract 1 and has no Laravel
     $composer = json_decode((string) file_get_contents(__DIR__.'/../../composer.json'), true);
 
     expect($composer['extra']['laravel']['codemode-runners'])->toBe(['sandbox' => SandboxRunnerFactory::class])
-        ->and($composer['require'])->toBe(['php' => '^8.2', 'codemode/codemode' => '^0.1.1', 'codemode/runner-process' => '^0.1'])
+        ->and($composer['require'])->toBe(['php' => '^8.2', 'codemode/codemode' => '^0.2.0', 'codemode/runner-process' => '^0.2'])
         ->and($composer['bin'])->toBe(['bin/codemode-sandbox-image'])
         ->and(implode(' ', array_keys($composer['require-dev'] ?? [])))->not->toContain('illuminate');
 });

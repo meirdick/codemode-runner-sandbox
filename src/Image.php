@@ -15,8 +15,8 @@ use CodeMode\Sandbox\Adapters\Proc;
  */
 final class Image
 {
-    /** The image tag of this package version, 0.1.0 (rule 15.6). */
-    public const TAG = 'codemode-sandbox:0.1';
+    /** The image tag of this package version, 0.2.0 (rule 15.6). */
+    public const TAG = 'codemode-sandbox:0.2';
 
     /** The label that holds the engine protocol of the image. */
     public const LABEL = 'codemode.protocol';
@@ -30,13 +30,13 @@ final class Image
     private function __construct() {}
 
     /**
-     * Check that the image exists, carries protocol 2 and holds a pinned static musl engine of
-     * this version. Throws the fault of section 11: the daemon does not answer (unreachable), the
-     * image is missing (not_installed), a label is wrong or missing (misconfigured). One
-     * `image inspect` call reads all labels.
+     * Check that the image exists, carries the engine protocol and holds a pinned static musl
+     * engine of this version. Throws the fault of section 11: the daemon does not answer
+     * (unreachable), the image is missing (not_installed), a label is wrong or missing
+     * (misconfigured). One `image inspect` call reads all labels.
      *
      * The engine label stops a stale image: an engine patch release keeps the tag
-     * codemode-sandbox:0.1, so an image of the old engine has the right tag and protocol.
+     * codemode-sandbox:0.2, so an image of the old engine has the right tag and protocol.
      *
      * @throws RunnerUnavailable
      */

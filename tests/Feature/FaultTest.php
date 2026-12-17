@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use CodeMode\Exceptions\RunnerUnavailable;
 use CodeMode\Limits;
+use CodeMode\Process\Session;
 use CodeMode\RunnerFault;
 use CodeMode\Sandbox\Adapters\DockerCliAdapter;
 use CodeMode\Sandbox\Adapters\Proc;
@@ -95,7 +96,7 @@ it('gives misconfigured when the image has another protocol label (rule 12.4)', 
 
     expect($e?->reason)->toBe(RunnerFault::Misconfigured)
         ->and($e->getMessage())->toContain('codemode.protocol=1')
-        ->and($e->getMessage())->toContain('codemode.protocol=2')
+        ->and($e->getMessage())->toContain('codemode.protocol='.Session::PROTOCOL)
         ->and($e->getMessage())->toContain('vendor/bin/codemode-sandbox-image --build');
 })->with(providerBridges());
 

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 use CodeMode\Exceptions\RunnerUnavailable;
 use CodeMode\Process\EngineChecksums;
+use CodeMode\Process\Session;
 use CodeMode\RunnerFault;
 use CodeMode\Sandbox\Image;
 
@@ -44,13 +45,13 @@ function muslSha256(): string
     return EngineChecksums::SHA256['codemode-engine-x86_64-linux-musl'];
 }
 
-it('takes an image with protocol 2 and the pinned musl engine', function () {
-    expect(imageFault([Image::LABEL => '2', Image::ENGINE_LABEL => muslSha256()]))->toBeNull();
+it('takes an image with the engine protocol and the pinned musl engine', function () {
+    expect(imageFault([Image::LABEL => (string) Session::PROTOCOL, Image::ENGINE_LABEL => muslSha256()]))->toBeNull();
 });
 
 it('gives misconfigured with the rebuild command when the engine label is not a pinned musl engine', function () {
     $old = str_repeat('a', 64);
-    $e = imageFault([Image::LABEL => '2', Image::ENGINE_LABEL => $old]);
+    $e = imageFault([Image::LABEL => (string) Session::PROTOCOL, Image::ENGINE_LABEL => $old]);
 
     expect($e?->reason)->toBe(RunnerFault::Misconfigured)
         ->and($e->runner)->toBe('sandbox')
@@ -60,13 +61,13 @@ it('gives misconfigured with the rebuild command when the engine label is not a 
 });
 
 it('gives misconfigured when the engine label holds the glibc engine', function () {
-    $e = imageFault([Image::LABEL => '2', Image::ENGINE_LABEL => EngineChecksums::SHA256['codemode-engine-x86_64-linux-gnu']]);
+    $e = imageFault([Image::LABEL => (string) Session::PROTOCOL, Image::ENGINE_LABEL => EngineChecksums::SHA256['codemode-engine-x86_64-linux-gnu']]);
 
     expect($e?->reason)->toBe(RunnerFault::Misconfigured);
 });
 
 it('gives misconfigured with the rebuild command when the engine label is missing', function () {
-    $e = imageFault([Image::LABEL => '2']);
+    $e = imageFault([Image::LABEL => (string) Session::PROTOCOL]);
 
     expect($e?->reason)->toBe(RunnerFault::Misconfigured)
         ->and($e->getMessage())->toContain('no codemode.engine.sha256 label')
