@@ -4,7 +4,7 @@ The sandbox runner for code mode, contract 1 (`packages/codemode/SPEC.md`).
 
 1. It runs the program with the engine of `codemode/runner-process` (`codemode-engine`, the static musl build) in a **new container for each run** (rule 12.3), with docker or podman.
 2. The container has no network, a read-only root, no capabilities, no-new-privileges, a non-root user, a pids limit, a memory limit with no swap, a CPU limit, no `/dev/shm`, no IPC objects and no `ENTRYPOINT` of the image. The engine adds its own layers inside it (no I/O code, seccomp, rlimits).
-3. Tool calls go over engine protocol 2 ([../runner-process/PROTOCOL.md](../runner-process/PROTOCOL.md)). The host uses the same `Session` as the process runner and trusts nothing that the engine says.
+3. Tool calls go over engine protocol 3 ([../runner-process/PROTOCOL.md](../runner-process/PROTOCOL.md)). The host uses the same `Session` as the process runner and trusts nothing that the engine says.
 
 Driver name: `sandbox`. Factory: `CodeMode\Sandbox\SandboxRunnerFactory`.
 
@@ -31,11 +31,11 @@ vendor/bin/codemode-engine-install                # the engine of codemode/runne
 vendor/bin/codemode-sandbox-image --build         # or --build --provider=podman
 ```
 
-**Run the image command again after each engine update.** The tag `codemode-sandbox:0.1` does not change with an engine patch release. The runner checks the label `codemode.engine.sha256` of the image before the first run. When the label is not the pinned SHA-256 of the static musl engine of this version, each run gets `misconfigured` with the rebuild command.
+**Run the image command again after each engine update.** The tag `codemode-sandbox:0.2` does not change with an engine patch release. The runner checks the label `codemode.engine.sha256` of the image before the first run. When the label is not the pinned SHA-256 of the static musl engine of this version, each run gets `misconfigured` with the rebuild command.
 
 The check compares labels only. It does not verify the engine file in the image. It stops a stale image, not an image that a user with write access to the daemon made with the correct labels. The runner resets the `ENTRYPOINT` of the image (`--entrypoint ""`), so the container runs only the command of the runner.
 
-**Only `--build` works.** No image is published for version 0.1.0, so the script without `--build` says so and exits with code 1. `--build` builds `codemode-sandbox:0.1` from `image/Dockerfile` and the installed engine. The image is about 3.5 MB: busybox 1.37 musl (1.7 MB) and the engine (1.8 MB). podman shows 3.5 MB, docker 5.1 MB. The script takes only a static musl engine whose SHA-256 is in `CodeMode\Process\EngineChecksums`, and it sets the labels `codemode.protocol=2`, `codemode.version=0.1.0` (`EngineChecksums::VERSION`) and `codemode.engine.sha256`. The base image `busybox:1.37-musl` is pinned by digest in `image/Dockerfile`. docker or podman pulls it once (about 1.7 MB) when it is not on the host.
+**Only `--build` works.** No image is published for version 0.2.0, so the script without `--build` says so and exits with code 1. `--build` builds `codemode-sandbox:0.2` from `image/Dockerfile` and the installed engine. The image is about 3.5 MB: busybox 1.37 musl (1.7 MB) and the engine (1.8 MB). podman shows 3.5 MB, docker 5.1 MB. The script takes only a static musl engine whose SHA-256 is in `CodeMode\Process\EngineChecksums`, and it sets the labels `codemode.protocol=3`, `codemode.version=0.2.0` (`EngineChecksums::VERSION`) and `codemode.engine.sha256`. The base image `busybox:1.37-musl` is pinned by digest in `image/Dockerfile`. docker or podman pulls it once (about 1.7 MB) when it is not on the host.
 
 With no engine, the script says so and names `php artisan codemode:install sandbox` and `vendor/bin/codemode-engine-install`. With no docker or podman in `PATH`, it says that the program is not in `PATH`.
 
@@ -61,14 +61,14 @@ Config keys of the `sandbox` block (rule 12.13). These five keys are all; any ot
 | `driver` | `sandbox` | |
 | `start_timeout_ms` | 10000 | The bound of one start attempt: image check, container start and engine start, up to `ready`. Past it: `RunnerUnavailable(unreachable)`. With the one retry of rule 11.4, a start fault comes at most 2 x `start_timeout_ms` + 50 ms after the call of `run()`. |
 | `provider` | `docker` | `docker` or `podman`. |
-| `image` | `codemode-sandbox:0.1` | The image. It must carry `codemode.protocol=2` and the label `codemode.engine.sha256` with the SHA-256 of the static musl engine of this version. |
+| `image` | `codemode-sandbox:0.2` | The image. It must carry `codemode.protocol=3` and the label `codemode.engine.sha256` with the SHA-256 of the static musl engine of this version. |
 | `bridge` | `stdin` | `stdin`, `mailbox` or `replay` (below). |
 
 ## Bridges
 
 | Bridge | How | Wall time of `run()`, median, with the container start (`php bench/bench.php 30`) |
 |---|---|---|
-| `stdin` | `docker run -i --rm … codemode-sandbox:0.1 codemode-engine`: the engine is the main process of the container, protocol 2 on its stdin and stdout. | 212 ms (docker), 148 ms (podman); 230 and 154 ms with 10 calls |
+| `stdin` | `docker run -i --rm … codemode-sandbox:0.2 codemode-engine`: the engine is the main process of the container, protocol 3 on its stdin and stdout. | 212 ms (docker), 148 ms (podman); 230 and 154 ms with 10 calls |
 | `mailbox` | A container that runs `sleep <max age>`. One `docker exec` runs the engine with `--inbox`. A second exec (a busybox `awk` writer) turns each tool result into a file in the 16 MiB tmpfs workspace; the engine reads and removes it. | 307 ms (docker), 333 ms (podman); 313 and 335 ms with 10 calls |
 | `replay` | The same container. One exec (a busybox `awk` loop) for the run. In each round the engine starts again with the run message and all earlier results (`--input`), runs until it waits for a new result, and ends. The host runs the new calls and starts the next round. | 300 ms (docker), 252 ms (podman); 345 and 334 ms with 10 calls |
 
@@ -114,4 +114,4 @@ vendor/bin/pest                 # Conformance (6 variants), Feature, Attack
 php bench/bench.php 30          # wall time of run() for each variant
 ```
 
-`SANDBOX_VARIANTS="docker stdin,podman replay"` runs a part of the variants. A full run sets nothing: every case runs on every provider and bridge. A test that needs the image skips when the image `codemode-sandbox:0.1` is not there or is old (another `codemode.protocol` label, `codemode.version` or `codemode.engine.sha256`). The suite never builds or pulls it. `SANDBOX_REQUIRE_IMAGE=1` makes such a test fail instead. Every test removes the containers that it starts. In the last full run the conformance suite passed 1050 of 1050 (175 cases on 6 variants: docker and podman, each with stdin, mailbox and replay). The corpus of the project (770 model-written programs against the version 1 reference) gave on each variant: same 749, unsupported 21, different 0, as on the process runner. The attacks are in [ATTACKS.md](ATTACKS.md).
+`SANDBOX_VARIANTS="docker stdin,podman replay"` runs a part of the variants. A full run sets nothing: every case runs on every provider and bridge. A test that needs the image skips when the image `codemode-sandbox:0.2` is not there or is old (another `codemode.protocol` label, `codemode.version` or `codemode.engine.sha256`). The suite never builds or pulls it. `SANDBOX_REQUIRE_IMAGE=1` makes such a test fail instead. Every test removes the containers that it starts. In the last full run the conformance suite passed 1050 of 1050 (175 cases on 6 variants: docker and podman, each with stdin, mailbox and replay). The corpus of the project (770 model-written programs against the version 1 reference) gave on each variant: same 749, unsupported 21, different 0, as on the process runner. The attacks are in [ATTACKS.md](ATTACKS.md).

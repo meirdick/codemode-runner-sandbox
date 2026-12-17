@@ -30,7 +30,7 @@ use CodeMode\Sandbox\Exceptions\SandboxGone;
  * Session of the process runner for every message.
  *
  * Faults (section 11): the daemon does not answer → unreachable; the image
- * is missing → not_installed; the image has no protocol 2 label →
+ * is missing → not_installed; the image has no protocol 3 label →
  * misconfigured; the container is removed while the program runs → lost.
  */
 final class SandboxRunner implements CodeRunner

@@ -5,8 +5,8 @@
 //
 //   vendor/bin/codemode-sandbox-image --build [--provider=docker|podman] [--engine=<path>]
 //
-// --build builds codemode-sandbox:0.1 from the installed engine of codemode/runner-process
-// (its static musl build) and image/Dockerfile, with the labels codemode.protocol=2,
+// --build builds codemode-sandbox:0.2 from the installed engine of codemode/runner-process
+// (its static musl build) and image/Dockerfile, with the labels codemode.protocol=3,
 // codemode.version and codemode.engine.sha256.
 // Without --build the script would pull the image that the release publishes. This version
 // has no published image, so only --build works. Exit code 0 on success, 1 on any failure.
