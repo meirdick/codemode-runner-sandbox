@@ -51,6 +51,7 @@ final class RunContext
         public readonly int $startTimeoutMs,
         public readonly int $maxLineBytes,
         public readonly int $maxDecodeBytes,
+        public readonly string $inputJson = 'null',
     ) {
         $this->nonce = bin2hex(random_bytes(16));
         $this->runId = bin2hex(random_bytes(8));
@@ -122,7 +123,7 @@ final class RunContext
     {
         $limits = $timeoutMs === null ? $this->limits : new Limits(max(100, $timeoutMs), $this->limits->maxToolCalls, $this->limits->maxOutputBytes, $this->limits->maxMemoryBytes);
 
-        return Exchange::runMessage($this->nonce, $this->source, $this->tools, $limits, $this->inputs, $this->maxLineBytes);
+        return Exchange::runMessage($this->nonce, $this->source, $this->tools, $limits, $this->inputs, $this->maxLineBytes, $this->inputJson);
     }
 
     /** Milliseconds from the program start to now: RunResult::$durationMs. */

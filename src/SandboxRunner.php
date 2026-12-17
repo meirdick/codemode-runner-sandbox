@@ -8,6 +8,7 @@ use CodeMode\Contracts\CodeRunner;
 use CodeMode\Contracts\ToolBridge;
 use CodeMode\Exceptions\RunnerUnavailable;
 use CodeMode\Limits;
+use CodeMode\ProgramInput;
 use CodeMode\Process\Exchange;
 use CodeMode\Process\Session;
 use CodeMode\RunInputs;
@@ -59,10 +60,14 @@ final class SandboxRunner implements CodeRunner
         return $this->adapter;
     }
 
-    public function run(string $source, ToolBridge $bridge, ?Limits $limits = null, ?RunInputs $inputs = null): RunResult
+    public function run(string $source, ToolBridge $bridge, ?Limits $limits = null, ?RunInputs $inputs = null, mixed $input = null): RunResult
     {
         $limits ??= new Limits;
         $inputs = ($inputs ?? new RunInputs)->resolve();
+        $inputJson = ProgramInput::encode($input);
+        if (ProgramInput::tooDeep($inputJson)) {
+            return ProgramInput::limit($inputs);
+        }
         $maxAge = (int) ceil(($this->startTimeoutMs + $limits->timeoutMs + Exchange::KILL_AFTER_MS) / 1000) + self::AGE_MARGIN;
         $spec = SandboxSpec::forLimits($limits, $this->image, maxAgeSeconds: $maxAge);
         $stats = [];
@@ -77,8 +82,8 @@ final class SandboxRunner implements CodeRunner
                 }
 
                 return $this->bridge === Bridge::Stdin
-                    ? $this->runStdin($source, $bridge, $limits, $inputs, $spec, $stats, $started)
-                    : $this->runInBox($source, $bridge, $limits, $inputs, $spec, $stats, $started);
+                    ? $this->runStdin($source, $bridge, $limits, $inputs, $spec, $stats, $started, $inputJson)
+                    : $this->runInBox($source, $bridge, $limits, $inputs, $spec, $stats, $started, $inputJson);
             } catch (RunnerUnavailable $e) {
                 if ($started || $e->reason !== RunnerFault::Unreachable) {
                     throw $e;
@@ -100,11 +105,11 @@ final class SandboxRunner implements CodeRunner
      *
      * @param  array<string, int|float>  $stats
      */
-    private function runStdin(string $source, ToolBridge $bridge, Limits $limits, RunInputs $inputs, SandboxSpec $spec, array $stats, bool &$started): RunResult
+    private function runStdin(string $source, ToolBridge $bridge, Limits $limits, RunInputs $inputs, SandboxSpec $spec, array $stats, bool &$started, string $inputJson): RunResult
     {
         $name = $this->adapter->newName();
         $session = new Session($limits, $bridge, bin2hex(random_bytes(16)), $this->maxLineBytes, 'seccomp', $this->maxDecodeBytes, Image::SCRIPT.' --build');
-        $exchange = new Exchange(self::DRIVER, $this->adapter->engineCommand($spec, $name), $session, $bridge, $limits, $inputs, $this->startTimeoutMs, $this->maxLineBytes, null, Proc::environment());
+        $exchange = new Exchange(self::DRIVER, $this->adapter->engineCommand($spec, $name), $session, $bridge, $limits, $inputs, $this->startTimeoutMs, $this->maxLineBytes, null, Proc::environment(), $inputJson);
         try {
             return $exchange->run($source, $stats);
         } finally {
@@ -121,9 +126,9 @@ final class SandboxRunner implements CodeRunner
      *
      * @param  array<string, int|float>  $stats
      */
-    private function runInBox(string $source, ToolBridge $bridge, Limits $limits, RunInputs $inputs, SandboxSpec $spec, array $stats, bool &$started): RunResult
+    private function runInBox(string $source, ToolBridge $bridge, Limits $limits, RunInputs $inputs, SandboxSpec $spec, array $stats, bool &$started, string $inputJson): RunResult
     {
-        $ctx = new RunContext($source, $bridge, $limits, $inputs, $this->startTimeoutMs, $this->maxLineBytes, $this->maxDecodeBytes);
+        $ctx = new RunContext($source, $bridge, $limits, $inputs, $this->startTimeoutMs, $this->maxLineBytes, $this->maxDecodeBytes, $inputJson);
         $box = $this->adapter->start($spec, $ctx->startSeconds());
         $ctx->user = $box->runUser();
         try {

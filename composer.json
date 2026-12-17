@@ -27,7 +27,7 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "codemode/codemode": "0.1.1"
+                    "codemode/codemode": "0.2.0"
                 }
             }
         },
@@ -37,15 +37,15 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "codemode/runner-process": "0.1.0"
+                    "codemode/runner-process": "0.2.0"
                 }
             }
         }
     ],
     "require": {
         "php": "^8.2",
-        "codemode/codemode": "^0.1.1",
-        "codemode/runner-process": "^0.1"
+        "codemode/codemode": "^0.2.0",
+        "codemode/runner-process": "^0.2"
     },
     "require-dev": {
         "pestphp/pest": "^3.0 || ^4.0"
