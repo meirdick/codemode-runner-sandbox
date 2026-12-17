@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use CodeMode\Process\EngineChecksums;
+use CodeMode\Process\Session;
 use CodeMode\Sandbox\Adapters\Proc;
 use CodeMode\Sandbox\Bridge;
 use CodeMode\Sandbox\Image;
@@ -148,7 +149,7 @@ it('has built the image with the protocol label and an engine of this version', 
     requireImage($provider);
     $labels = json_decode(Proc::run([$provider, 'image', 'inspect', '--format', '{{json .Config.Labels}}', Image::TAG], env: Proc::environment())->stdout, true);
 
-    expect($labels[Image::LABEL])->toBe('2')
+    expect($labels[Image::LABEL])->toBe((string) Session::PROTOCOL)
         ->and($labels['codemode.version'])->toBe(EngineChecksums::VERSION)
         ->and(EngineChecksums::assetOf($labels['codemode.engine.sha256']))->toBe('codemode-engine-x86_64-linux-musl');
 })->with(providers());
